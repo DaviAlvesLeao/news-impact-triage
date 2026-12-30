@@ -8,13 +8,14 @@ import pytest
 from news_triage.adapters.store import Store
 from news_triage.application.collect import QUERIES, weekly_windows
 from news_triage.cli import main
+from news_triage.domain.models import Label
 
 FEED = (Path(__file__).parent / "fixtures" / "google_news.xml").read_bytes()
 
 
 @pytest.fixture
 def run(tmp_path):
-    def run(*args, status=200, seen=None):
+    def run(*args, status=200, seen=None, read_key=None):
         def handler(request):
             if seen is not None:
                 seen.append(request.url.params["q"])
@@ -25,6 +26,7 @@ def run(tmp_path):
             client=httpx.Client(transport=httpx.MockTransport(handler)),
             sleep=lambda seconds: None,
             today=date(2026, 12, 29),
+            read_key=read_key,
         )
 
     return run
@@ -124,3 +126,84 @@ def test_pairs_prints_both_headlines(run, tmp_path, make_article, capsys):
     assert run("sample", "pairs") == 0
     out = capsys.readouterr().out
     assert "0.33" in out and "alfa beta gama delta" in out and "alfa beta mundo novo" in out
+
+
+def keys(text):
+    return iter(text).__next__
+
+
+@pytest.fixture
+def drawn(run, tmp_path, make_article):
+    store = fill(tmp_path, make_article)
+    run(*DRAW)
+    return store
+
+
+def test_labelling_shows_only_the_headline(run, drawn, capsys):
+    capsys.readouterr()
+    run("label", "calibration", read_key=keys("1q"))
+    out = capsys.readouterr().out
+    first = drawn.sample()[0].article
+    assert any(item.article.title in out for item in drawn.sample())
+    for hidden in (first.outlet, first.url, "2026-", "train", "test"):
+        assert hidden not in out
+
+
+def test_keys_label_undo_skip_and_quit(run, drawn):
+    # negative, wrong key, skip, neutral, undo, positive, quit
+    assert run("label", "calibration", read_key=keys("2xs3u4q")) == 0
+    labels = [label for label, _ in drawn.labels("calibration").values()]
+    assert labels == [Label.NEGATIVE, Label.POSITIVE]
+
+
+def test_undo_reaches_an_answer_before_a_skip(run, drawn):
+    run("label", "calibration", read_key=keys("2su4q"))
+    assert [label for label, _ in drawn.labels("calibration").values()] == [Label.POSITIVE]
+
+
+def test_a_skipped_headline_comes_back_at_the_end(run, drawn):
+    run("label", "calibration", read_key=keys("s" + "3" * 50))
+    assert len(drawn.labels("calibration")) == 50
+
+
+def test_main_explains_that_calibration_comes_first(run, drawn, capsys):
+    assert run("label", "main", read_key=keys("")) == 1
+    assert "calibration" in capsys.readouterr().out
+
+
+def test_labelling_without_a_sample_explains_what_to_do(run, capsys):
+    assert run("label", "calibration", read_key=keys("")) == 1
+    assert "sample draw" in capsys.readouterr().out
+
+
+def test_status_and_export(run, drawn, tmp_path, capsys):
+    run("label", "calibration", read_key=keys("22q"))
+    assert run("label", "status") == 0
+    assert "calibration    2/50" in capsys.readouterr().out
+    assert run("label", "export") == 0
+    lines = (tmp_path / "labels" / "calibration.jsonl").read_text().splitlines()
+    assert len(lines) == 2
+    assert json.loads(lines[0])["label"] == "negative"
+
+
+def test_extending_needs_every_label_first(run, drawn):
+    assert run("sample", "extend-test") == 1
+    assert len(drawn.sample()) == 500
+
+
+def test_extends_the_test_while_negatives_are_few(run, drawn, tmp_path):
+    for round in ("calibration", "main"):
+        run("label", round, read_key=lambda: "3")
+    assert run("sample", "extend-test") == 0
+    assert len(drawn.sample()) == 520
+    manifest = json.loads((tmp_path / "sample-manifest.json").read_text())
+    assert manifest["test_extensions"] == [{"added": 20, "negatives_before": 0}]
+    run("label", "main", read_key=lambda: "3")
+    assert len(drawn.labels("main")) == 520
+
+
+def test_does_not_extend_with_enough_negatives(run, drawn):
+    for round in ("calibration", "main"):
+        run("label", round, read_key=lambda: "2")
+    assert run("sample", "extend-test") == 0
+    assert len(drawn.sample()) == 500

@@ -10,17 +10,23 @@ from pathlib import Path
 
 import httpx
 
+from news_triage import terminal
 from news_triage.adapters.google_news import GoogleNews
 from news_triage.adapters.store import SampleExists, Store
 from news_triage.application.collect import QUERIES, CollectReport, collect, weekly_windows
+from news_triage.application.labelling import Labelling, Round
 from news_triage.domain.models import Split
 from news_triage.domain.sampling import (
     TEST_WEEKS,
     TRAIN_WEEKS,
     NotEnoughStories,
     draw_sample,
+    extend_test,
 )
 from news_triage.domain.stories import SAME_STORY, borderline_pairs, group_stories
+
+MIN_TEST_NEGATIVES = 60
+TEST_EXTENSION = 20
 
 
 def main(
@@ -29,6 +35,7 @@ def main(
     client: httpx.Client | None = None,
     sleep: Callable[[float], None] = time.sleep,
     today: date | None = None,
+    read_key: Callable[[], str] | None = None,
 ) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
@@ -37,6 +44,8 @@ def main(
 
     if args.command == "sample":
         return _SAMPLE_ACTIONS[args.action](store, args)
+    if args.command == "label":
+        return _label(store, args, read_key or terminal.read_key)
 
     source = GoogleNews(client or httpx.Client(timeout=20))
     if args.action == "backfill":
@@ -67,12 +76,21 @@ def _parser() -> argparse.ArgumentParser:
     check = actions.add_parser("check", help="count stories per week, changing nothing")
     draw = actions.add_parser("draw", help="draw the sample, once")
     pairs = actions.add_parser("pairs", help="headline pairs near the same-story limit")
+    actions.add_parser("extend-test", help="add 20 to the test while it has few negatives")
     draw.add_argument("--seed", type=int, required=True)
     for action in (check, draw):
         action.add_argument("--end", type=date.fromisoformat, required=True, help="not included")
         action.add_argument("--threshold", type=float, default=SAME_STORY)
     pairs.add_argument("--low", type=float, default=0.25)
     pairs.add_argument("--high", type=float, default=0.45)
+
+    actions = commands.add_parser("label", help="label headlines by hand").add_subparsers(
+        dest="action", required=True
+    )
+    for round in Round:
+        actions.add_parser(round, help=f"label the {round} round")
+    actions.add_parser("status", help="progress of each round")
+    actions.add_parser("export", help="copy the labels to data/labels")
     return parser
 
 
@@ -149,7 +167,98 @@ def _sample_pairs(store: Store, args: argparse.Namespace) -> int:
     return 0
 
 
-_SAMPLE_ACTIONS = {"check": _sample_check, "draw": _sample_draw, "pairs": _sample_pairs}
+def _sample_extend_test(store: Store, args: argparse.Namespace) -> int:
+    manifest = _read_manifest(args.data)
+    labelling = _labelling(store, manifest)
+    if labelling is None:
+        return 1
+    done, total = labelling.progress()[Round.MAIN]
+    if done < total:
+        print(f"Finish the main round first: {done}/{total}.")
+        return 1
+    negatives = labelling.test_negatives()
+    if negatives >= MIN_TEST_NEGATIVES:
+        print(f"The test has {negatives} negatives. Nothing to add.")
+        return 0
+    items = extend_test(
+        group_stories(store.articles(), manifest["story_threshold"]),
+        store.sample(),
+        date.fromisoformat(manifest["end"]),
+        seed=manifest["seed"] + len(manifest["test_extensions"]) + 1,
+        count=TEST_EXTENSION,
+    )
+    if not items:
+        print(f"The test has {negatives} negatives and there are no stories left to add.")
+        return 1
+    store.add_to_sample(items)
+    manifest["test_extensions"].append({"added": len(items), "negatives_before": negatives})
+    _write_manifest(args.data, manifest)
+    print(f"The test had {negatives} negatives. Added {len(items)} headlines to the main round.")
+    return 0
+
+
+_SAMPLE_ACTIONS = {
+    "check": _sample_check,
+    "draw": _sample_draw,
+    "pairs": _sample_pairs,
+    "extend-test": _sample_extend_test,
+}
+
+
+def _label(store: Store, args: argparse.Namespace, read_key: Callable[[], str]) -> int:
+    labelling = _labelling(store, _read_manifest(args.data))
+    if labelling is None:
+        return 1
+    if args.action == "status":
+        for round, (done, total) in labelling.progress().items():
+            print(f"{round:12} {done:3}/{total}")
+        print(f"Negatives in the test: {labelling.test_negatives()}")
+        return 0
+    if args.action == "export":
+        return _export_labels(store, args.data / "labels")
+
+    round = Round(args.action)
+    done, total = labelling.progress()[round]
+    if done < total and not labelling.queue(round):
+        print(_NOT_OPEN[round])
+        return 1
+    terminal.label_round(labelling, round, read_key)
+    return 0
+
+
+_NOT_OPEN = {
+    Round.MAIN: "Finish the calibration round first: news-triage label calibration",
+    Round.AGREEMENT: "Nothing yet. A headline opens seven days after its main label.",
+}
+
+
+def _labelling(store: Store, manifest: dict | None) -> Labelling | None:
+    if manifest is None:
+        print("There is no sample yet. Run: news-triage sample draw")
+        return None
+    return Labelling(store, lambda: datetime.now(UTC), manifest["seed"])
+
+
+def _export_labels(store: Store, folder: Path) -> int:
+    folder.mkdir(parents=True, exist_ok=True)
+    items = {item.article.id: item for item in store.sample()}
+    for round in Round:
+        lines = [
+            json.dumps(
+                {
+                    "id": id,
+                    "title": items[id].article.title,
+                    "split": items[id].split,
+                    "label": label,
+                    "labelled_at": at.isoformat(),
+                },
+                ensure_ascii=False,
+            )
+            for id, (label, at) in store.labels(round).items()
+        ]
+        (folder / f"{round}.jsonl").write_text("".join(f"{line}\n" for line in lines), "utf-8")
+        print(f"{round}: {len(lines)} labels")
+    return 0
 
 
 def _unfinished(store: Store, end: date) -> int:
@@ -160,6 +269,11 @@ def _print_shortage(error: NotEnoughStories) -> None:
     print(f"Not enough stories: {error}. Usable stories per week:")
     for week, count in error.per_week.items():
         print(f"{week}  {count:4}")
+
+
+def _read_manifest(data: Path) -> dict | None:
+    path = data / "sample-manifest.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
 def _write_manifest(data: Path, manifest: dict) -> None:

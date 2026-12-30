@@ -5,7 +5,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from news_triage.application.ports import Window
-from news_triage.domain.models import Article, Split
+from news_triage.domain.models import Article, Label, Split
 from news_triage.domain.sampling import SampleItem
 from news_triage.domain.text import normalize_title
 
@@ -32,6 +32,13 @@ CREATE TABLE IF NOT EXISTS sample (
     article_id TEXT PRIMARY KEY REFERENCES articles (id),
     split TEXT NOT NULL,
     week TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS labels (
+    id INTEGER PRIMARY KEY,
+    article_id TEXT NOT NULL REFERENCES sample (article_id),
+    round TEXT NOT NULL,
+    label TEXT NOT NULL,
+    labelled_at TEXT NOT NULL
 );
 """
 
@@ -106,6 +113,29 @@ class Store:
             SampleItem(_article(row), Split(split), date.fromisoformat(week))
             for split, week, *row in rows
         ]
+
+    def add_label(self, item_id: str, round: str, label: str, at: datetime) -> None:
+        """Labels are only added. A correction is a newer row."""
+        with self._db:
+            self._db.execute(
+                "INSERT INTO labels (article_id, round, label, labelled_at) VALUES (?, ?, ?, ?)",
+                (item_id, round, label, at.isoformat()),
+            )
+
+    def labels(self, round: str) -> dict[str, tuple[Label, datetime]]:
+        """The latest label of each item."""
+        rows = self._db.execute(
+            "SELECT article_id, label, labelled_at FROM labels WHERE round = ? ORDER BY id",
+            (round,),
+        )
+        return {id: (Label(label), datetime.fromisoformat(at)) for id, label, at in rows}
+
+    def label_history(self, item_id: str, round: str) -> list[Label]:
+        rows = self._db.execute(
+            "SELECT label FROM labels WHERE article_id = ? AND round = ? ORDER BY id",
+            (item_id, round),
+        )
+        return [Label(label) for (label,) in rows]
 
 
 _ARTICLE_COLUMNS = "id, title, outlet, outlet_domain, published_at, url, query"
