@@ -61,7 +61,7 @@ docs/labelling-guide.md
 
 ---
 
-### Tarefa 1: base do projeto e texto
+### Task 1: base do projeto e texto
 
 **Files:** Create `pyproject.toml`, `Makefile`, `.gitignore`, `README.md`, `.github/workflows/ci.yml`, `domain/models.py`, `domain/text.py`; Test `tests/domain/test_text.py`, `tests/domain/test_boundaries.py`
 
@@ -96,7 +96,7 @@ def test_story_words_keep_numbers():
 - [ ] `test_boundaries.py`: percorrer os imports de `domain/` com `ast` e falhar se houver algo fora da biblioteca padrão e de `news_triage.domain`.
 - [ ] `make test lint` passa. Commit: `feat: project skeleton and title normalization`.
 
-### Tarefa 2: histórias
+### Task 2: histórias
 
 **Files:** Create `domain/stories.py`; Test `tests/domain/test_stories.py`
 
@@ -117,7 +117,7 @@ def group_stories(articles: Iterable[Article], threshold: float = 0.40,
 - [ ] Implementar: ordenar por data e `id`; cada notícia entra no grupo cuja primeira notícia é a mais parecida, se passar do limite e estiver na janela; senão, abre um grupo.
 - [ ] Testes passam. Commit: `feat: group headlines into stories`.
 
-### Tarefa 3: coleta
+### Task 3: coleta
 
 **Files:** Create `adapters/google_news.py`, `adapters/store.py`, `application/collect.py`, `cli.py`; Test `tests/adapters/test_google_news.py`, `tests/adapters/test_store.py`, `tests/application/test_collect.py`, `tests/fixtures/google_news.xml`
 
@@ -161,7 +161,7 @@ def collect(source, store, queries, windows, sleep, pause=5.0) -> CollectReport
 - [ ] CLI: `news-triage collect backfill --end AAAA-MM-DD` (26 semanas antes da data) e `news-triage collect daily` (últimos dois dias, sem usar `done_windows`). Os dois mostram novas, vazias e falhas, e saem com código 1 se algo falhou.
 - [ ] Testes passam. Commit: `feat: resumable news collection`.
 
-### Tarefa 4: sorteio
+### Task 4: sorteio
 
 **Files:** Create `domain/sampling.py`; Modify `adapters/store.py`, `cli.py`; Test `tests/domain/test_sampling.py`
 
@@ -192,7 +192,7 @@ def sample(self) -> list[SampleItem]
 - [ ] CLI (todos aceitam `--threshold`, padrão 0,40): `sample check` mostra notícias e histórias por semana e se a amostra é possível, sem gravar nada. `sample pairs` lista até 40 pares com semelhança de 0,25 a 0,45, do maior para o menor. `sample draw --end … --seed …` grava a amostra e `data/sample-manifest.json` (datas, corte, semente, limite de semelhança e contagens; sem títulos).
 - [ ] Testes passam. Commit: `feat: weekly sample with a time-based split`.
 
-### Tarefa 5: guia e rotulagem
+### Task 5: guia e rotulagem
 
 **Files:** Create `application/labelling.py`, `docs/labelling-guide.md`; Modify `adapters/store.py`, `cli.py`; Test `tests/application/test_labelling.py`
 
@@ -236,7 +236,7 @@ def labels(self, round: str) -> dict[str, tuple[Label, datetime]]
 
 - [ ] Testes passam. Commit: `feat: labelling rounds and guide`.
 
-### Tarefa 6: coleta real e conferência
+### Task 6: coleta real e conferência
 
 Aqui o projeto pode parar para uma decisão. **Nada é rotulado antes de ela terminar.**
 
@@ -248,7 +248,7 @@ Aqui o projeto pode parar para uma decisão. **Nada é rotulado antes de ela ter
   - **Não dá:** parar e levar a contagem a Davi, com duas saídas: ampliar para 52 semanas, mantendo a proporção entre treino e teste, ou reduzir a amostra. As duas mudam o design.
 - [ ] `news-triage sample draw --end 2026-12-28 --seed 20261229`. Commit do manifesto e dos ADRs: `docs: record news source, story threshold and sample`.
 
-### Tarefa 7: rotulagem real
+### Task 7: rotulagem real
 
 - [ ] Rotular os 50 da calibração. Ajustar o guia onde houve dúvida e fazer commit: `docs: freeze labelling guide after calibration`.
 - [ ] Rotular os 500 da rodada `main`, em quantas sessões forem necessárias. `label export` ao fim de cada uma.
