@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<rss version="2.0"><channel><title>"Enel" - Google News</title>
+<item><title>Aneel - reunião sobre a Enel - O Povo</title><link>https://news.example/1</link><guid isPermaLink="false">id-1</guid><pubDate>Wed, 09 Sep 2026 07:00:00 GMT</pubDate><source url="https://www.opovo.com.br">O Povo</source></item>
+<item><title>Painel discute a Enel - Painel Notícias</title><link>https://news.example/2</link><guid isPermaLink="false">id-2</guid><pubDate>Tue, 08 Sep 2026 07:00:00 GMT</pubDate><source url="https://painelnoticias.com.br">Painel Notícias</source></item>
+<item><title>Investimos em energia - Enel</title><link>https://news.example/3</link><guid isPermaLink="false">id-3</guid><pubDate>Tue, 08 Sep 2026 07:00:00 GMT</pubDate><source url="https://www.enel.com.br">Enel</source></item>
+<item><title>Enel X lança produto - Enel X</title><link>https://news.example/4</link><guid isPermaLink="false">id-4</guid><pubDate>Tue, 08 Sep 2026 07:00:00 GMT</pubDate><source url="https://enelx.com">Enel X</source></item>
+<item><title>Notícia do dia final - O Povo</title><link>https://news.example/5</link><guid isPermaLink="false">id-5</guid><pubDate>Tue, 15 Sep 2026 07:00:00 GMT</pubDate><source url="https://www.opovo.com.br">O Povo</source></item>
+<item><title>Notícia sem data - O Povo</title><link>https://news.example/6</link><guid isPermaLink="false">id-6</guid><source url="https://www.opovo.com.br">O Povo</source></item>
+<item><link>https://news.example/7</link><guid isPermaLink="false">id-7</guid><pubDate>Tue, 08 Sep 2026 07:00:00 GMT</pubDate><source url="https://www.opovo.com.br">O Povo</source></item>
+</channel></rss>
