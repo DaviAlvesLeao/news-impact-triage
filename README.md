@@ -17,3 +17,6 @@ harmful ones it finds and how much reading it saves.
 | 4 | Audit, retraining and drift signals | |
 
 There are no accuracy results yet.
+
+> **Do not run `news-triage collect` yet.** It still points to a feed whose terms do not allow this
+> use, and is being replaced. See [the decision record](docs/adr/0001-news-source.md).
