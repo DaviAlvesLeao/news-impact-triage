@@ -1,6 +1,10 @@
 from datetime import date
 
-from news_triage.adapters.store import Store
+import pytest
+
+from news_triage.adapters.store import SampleExists, Store
+from news_triage.domain.models import Split
+from news_triage.domain.sampling import SampleItem
 
 WINDOW = ("Enel", date(2026, 9, 8), date(2026, 9, 15))
 
@@ -37,3 +41,21 @@ def test_a_failed_window_can_finish_later(store):
     store.save_window(*WINDOW, "failed", [])
     store.save_window(*WINDOW, "done", [])
     assert store.done_windows() == {WINDOW}
+
+
+def test_a_sample_is_kept_and_cannot_be_overwritten(store, make_article):
+    article = make_article("a")
+    store.save_window(*WINDOW, "done", [article])
+    items = [SampleItem(article, Split.TEST, date(2026, 9, 7))]
+    store.save_sample(items)
+    assert store.sample() == items
+    with pytest.raises(SampleExists):
+        store.save_sample(items)
+
+
+def test_a_sample_can_grow(store, make_article):
+    first, second = make_article("a"), make_article("b")
+    store.save_window(*WINDOW, "done", [first, second])
+    store.save_sample([SampleItem(first, Split.TEST, date(2026, 9, 7))])
+    store.add_to_sample([SampleItem(second, Split.TEST, date(2026, 9, 7))])
+    assert [i.article.id for i in store.sample()] == ["a", "b"]

@@ -42,3 +42,27 @@ def group_stories(
 
 def _overlap(a: frozenset[str], b: frozenset[str]) -> float:
     return len(a & b) / len(a | b) if a and b else 0.0
+
+
+def borderline_pairs(
+    articles: Iterable[Article],
+    low: float,
+    high: float,
+    limit: int,
+    window: timedelta = STORY_WINDOW,
+) -> list[tuple[float, Article, Article]]:
+    """Pairs near the limit, for a person to judge. Spread over the range, highest first."""
+    ordered = sorted(articles, key=lambda a: (a.published_at, a.id))
+    words = [story_words(a.title) for a in ordered]
+    pairs = []
+    for i, first in enumerate(ordered):
+        for j in range(i + 1, len(ordered)):
+            if ordered[j].published_at - first.published_at > window:
+                break
+            score = _overlap(words[i], words[j])
+            if low <= score <= high:
+                pairs.append((score, first, ordered[j]))
+    pairs.sort(key=lambda pair: -pair[0])
+    if len(pairs) <= limit:
+        return pairs
+    return [pairs[round(n * (len(pairs) - 1) / (limit - 1))] for n in range(limit)]

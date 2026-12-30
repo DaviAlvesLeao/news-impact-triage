@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 from news_triage.domain.models import Article
-from news_triage.domain.stories import group_stories, similarity
+from news_triage.domain.stories import borderline_pairs, group_stories, similarity
 
 DAY = datetime(2026, 9, 8, 7, tzinfo=UTC)
 COURT_SEES = "Justiça vê falhas da Enel em apagão que deixou 2,2 milhões de casas sem luz"
@@ -54,3 +54,24 @@ def test_input_order_does_not_matter():
 def test_headlines_made_only_of_ignored_words_never_match():
     assert similarity("Enel no Rio", "Enel em SP") == 0.0
     assert len(group_stories([article("a", "Enel no Rio"), article("b", "Enel em SP")])) == 2
+
+
+def test_borderline_pairs_stay_in_the_range_and_in_the_window():
+    items = [
+        article("a", "alfa beta gama delta"),
+        article("b", "alfa beta gama outro"),  # 0.60 with a: above the range
+        article("c", "alfa beta mundo novo"),  # 0.33 with a and b
+        article("d", "alfa beta mundo velho", days=5),  # 0.33 with a, but too late
+    ]
+    pairs = borderline_pairs(items, low=0.25, high=0.45, limit=40)
+    assert [(a.id, b.id) for _, a, b in pairs] == [("a", "c"), ("b", "c")]
+
+
+def test_borderline_pairs_are_spread_over_the_whole_range():
+    items = [
+        article("a", "alfa beta gama delta"),
+        article("b", "alfa beta gama delta epsilon"),  # 0.80
+        article("c", "alfa beta mundo novo"),  # 0.33 with a, 0.29 with b
+    ]
+    scores = [round(s, 2) for s, _, _ in borderline_pairs(items, low=0.0, high=1.0, limit=2)]
+    assert scores == [0.80, 0.29]

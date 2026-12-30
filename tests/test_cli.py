@@ -1,9 +1,12 @@
-from datetime import date
+import json
+from datetime import date, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
 
+from news_triage.adapters.store import Store
+from news_triage.application.collect import QUERIES, weekly_windows
 from news_triage.cli import main
 
 FEED = (Path(__file__).parent / "fixtures" / "google_news.xml").read_bytes()
@@ -56,3 +59,68 @@ def test_daily_covers_yesterday_and_today(run):
 def test_a_failure_gives_a_non_zero_exit(run, capsys):
     assert run("collect", "daily", status=500) == 1
     assert "Failed" in capsys.readouterr().out
+
+
+def fill(tmp_path, make_article, per_week=25, windows=True):
+    """A finished collection with `per_week` unrelated stories in each of the 26 weeks."""
+    store = Store(tmp_path / "news.db")
+    for n, (query, start, end) in enumerate(weekly_windows(QUERIES, date(2026, 12, 28))):
+        articles = [
+            make_article(f"{n}-{i}", f"x{n}y{i}", day=str(start + timedelta(days=i % 7)))
+            for i in range(per_week if query == "Enel" else 0)
+        ]
+        store.save_window(query, start, end, "done" if windows else "failed", articles)
+    return store
+
+
+DRAW = ("sample", "draw", "--end", "2026-12-28", "--seed", "7")
+
+
+def test_draw_saves_the_sample_and_a_manifest_without_headlines(run, tmp_path, make_article):
+    store = fill(tmp_path, make_article)
+    assert run(*DRAW) == 0
+    assert len(store.sample()) == 500
+    text = (tmp_path / "sample-manifest.json").read_text()
+    assert json.loads(text) == {
+        "start": "2026-06-29",
+        "cutoff": "2026-10-19",
+        "end": "2026-12-28",
+        "seed": 7,
+        "story_threshold": 0.4,
+        "train": 300,
+        "test": 200,
+        "test_extensions": [],
+    }
+
+
+def test_draw_refuses_an_unfinished_collection(run, tmp_path, make_article, capsys):
+    store = fill(tmp_path, make_article, windows=False)
+    assert run(*DRAW) == 1
+    assert store.sample() == []
+    assert "104 periods" in capsys.readouterr().out
+
+
+def test_draw_twice_keeps_the_first_sample(run, tmp_path, make_article):
+    store = fill(tmp_path, make_article)
+    run(*DRAW)
+    first = store.sample()
+    assert run(*DRAW[:-1], "8") == 1
+    assert store.sample() == first
+    assert json.loads((tmp_path / "sample-manifest.json").read_text())["seed"] == 7
+
+
+def test_check_counts_stories_and_changes_nothing(run, tmp_path, make_article, capsys):
+    store = fill(tmp_path, make_article, per_week=10)
+    assert run("sample", "check", "--end", "2026-12-28") == 1
+    out = capsys.readouterr().out
+    assert "2026-06-29" in out and "Not enough stories" in out
+    assert store.sample() == []
+
+
+def test_pairs_prints_both_headlines(run, tmp_path, make_article, capsys):
+    store = Store(tmp_path / "news.db")
+    pair = [make_article("a", "alfa beta gama delta"), make_article("b", "alfa beta mundo novo")]
+    store.save_window("Enel", date(2026, 9, 7), date(2026, 9, 14), "done", pair)
+    assert run("sample", "pairs") == 0
+    out = capsys.readouterr().out
+    assert "0.33" in out and "alfa beta gama delta" in out and "alfa beta mundo novo" in out
